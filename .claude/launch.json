@@ -1,6 +1,7 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "demoboard", "runtimeExecutable": "npm", "runtimeArgs": ["--prefix", "DemoBoard", "run", "dev"], "port": 3000 }
+    { "name": "demoboard", "runtimeExecutable": "npm", "runtimeArgs": ["--prefix", "DemoBoard", "run", "dev"], "port": 3000 },
+    { "name": "demoport", "runtimeExecutable": "python", "runtimeArgs": ["-m", "http.server", "8000", "--bind", "127.0.0.1", "--directory", "Demoport"], "port": 8000 }
   ]
 }
