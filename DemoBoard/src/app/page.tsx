@@ -14,7 +14,7 @@ export default async function BoardPage({ searchParams }: PageProps<"/">) {
   const sp = await searchParams;
   const q = typeof sp.q === "string" ? sp.q.trim() : "";
   const pageParam = Number(typeof sp.page === "string" ? sp.page : 1);
-  const { posts, total, totalPages, page } = listPosts(Number.isFinite(pageParam) ? pageParam : 1, q);
+  const { posts, total, totalPages, page } = await listPosts(Number.isFinite(pageParam) ? pageParam : 1, q);
 
   const pageHref = (p: number) => {
     const params = new URLSearchParams();

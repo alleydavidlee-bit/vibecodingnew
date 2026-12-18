@@ -26,26 +26,26 @@ export function verifyPassword(password: string, stored: string): boolean {
 
 export async function createSession(userId: number) {
   const token = crypto.randomBytes(32).toString("hex");
-  const expiresAt = Date.now() + SESSION_TTL_MS;
-  getDb().prepare("INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)").run(
-    token,
-    userId,
-    expiresAt,
-  );
+  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
+  const sql = await getDb();
+  await sql`INSERT INTO sessions (token, user_id, expires_at) VALUES (${token}, ${userId}, ${expiresAt})`;
   const cookieStore = await cookies();
   cookieStore.set(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
     path: "/",
-    expires: new Date(expiresAt),
+    expires: expiresAt,
   });
 }
 
 export async function deleteSession() {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE)?.value;
-  if (token) getDb().prepare("DELETE FROM sessions WHERE token = ?").run(token);
+  if (token) {
+    const sql = await getDb();
+    await sql`DELETE FROM sessions WHERE token = ${token}`;
+  }
   cookieStore.delete(SESSION_COOKIE);
 }
 
@@ -55,17 +55,15 @@ export const getCurrentUser = cache(async (): Promise<User | null> => {
   const token = cookieStore.get(SESSION_COOKIE)?.value;
   if (!token) return null;
 
-  const row = getDb()
-    .prepare(
-      `SELECT u.id, u.username, s.expires_at
-         FROM sessions s JOIN users u ON u.id = s.user_id
-        WHERE s.token = ?`,
-    )
-    .get(token) as { id: number; username: string; expires_at: number } | undefined;
+  const sql = await getDb();
+  const [row] = (await sql`
+    SELECT u.id, u.username, s.expires_at < now() AS expired
+      FROM sessions s JOIN users u ON u.id = s.user_id
+     WHERE s.token = ${token}`) as { id: number; username: string; expired: boolean }[];
 
   if (!row) return null;
-  if (row.expires_at < Date.now()) {
-    getDb().prepare("DELETE FROM sessions WHERE token = ?").run(token);
+  if (row.expired) {
+    await sql`DELETE FROM sessions WHERE token = ${token}`;
     return null;
   }
   return { id: row.id, username: row.username };

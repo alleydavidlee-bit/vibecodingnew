@@ -10,7 +10,7 @@ export const metadata = { title: "글 수정 | DemoBoard" };
 export default async function EditPostPage({ params }: PageProps<"/posts/[id]/edit">) {
   const user = await requireUser();
   const { id } = await params;
-  const post = getPost(Number(id));
+  const post = await getPost(Number(id));
   if (!post) notFound();
   if (post.author_id !== user.id) redirect(`/posts/${post.id}`);
 

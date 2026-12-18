@@ -23,12 +23,13 @@ export async function createPost(_prev: PostFormState, formData: FormData): Prom
   const { title, content, error } = readPostForm(formData);
   if (error) return { error, title, content };
 
-  const result = getDb()
-    .prepare("INSERT INTO posts (title, content, author_id) VALUES (?, ?, ?)")
-    .run(title, content, user.id);
+  const sql = await getDb();
+  const [post] = (await sql`
+    INSERT INTO posts (title, content, author_id) VALUES (${title}, ${content}, ${user.id})
+    RETURNING id`) as { id: number }[];
 
   revalidatePath("/");
-  redirect(`/posts/${result.lastInsertRowid}`);
+  redirect(`/posts/${post.id}`);
 }
 
 export async function updatePost(
@@ -37,16 +38,15 @@ export async function updatePost(
   formData: FormData,
 ): Promise<PostFormState> {
   const user = await requireUser();
-  const post = getPost(postId);
+  const post = await getPost(postId);
   if (!post) return { error: "게시글을 찾을 수 없습니다." };
   if (post.author_id !== user.id) return { error: "본인이 작성한 글만 수정할 수 있습니다." };
 
   const { title, content, error } = readPostForm(formData);
   if (error) return { error, title, content };
 
-  getDb().prepare(
-    "UPDATE posts SET title = ?, content = ?, updated_at = datetime('now') WHERE id = ?",
-  ).run(title, content, postId);
+  const sql = await getDb();
+  await sql`UPDATE posts SET title = ${title}, content = ${content}, updated_at = now() WHERE id = ${postId}`;
 
   revalidatePath("/");
   revalidatePath(`/posts/${postId}`);
@@ -55,10 +55,11 @@ export async function updatePost(
 
 export async function deletePost(postId: number) {
   const user = await requireUser();
-  const post = getPost(postId);
+  const post = await getPost(postId);
   if (!post || post.author_id !== user.id) return;
 
-  getDb().prepare("DELETE FROM posts WHERE id = ?").run(postId);
+  const sql = await getDb();
+  await sql`DELETE FROM posts WHERE id = ${postId}`;
   revalidatePath("/");
   redirect("/");
 }
@@ -67,18 +68,16 @@ export async function addComment(postId: number, formData: FormData) {
   const user = await requireUser();
   const content = String(formData.get("content") ?? "").trim();
   if (!content || content.length > 1000) return;
-  if (!getPost(postId)) return;
+  if (!(await getPost(postId))) return;
 
-  getDb().prepare("INSERT INTO comments (post_id, author_id, content) VALUES (?, ?, ?)").run(
-    postId,
-    user.id,
-    content,
-  );
+  const sql = await getDb();
+  await sql`INSERT INTO comments (post_id, author_id, content) VALUES (${postId}, ${user.id}, ${content})`;
   revalidatePath(`/posts/${postId}`);
 }
 
 export async function deleteComment(postId: number, commentId: number) {
   const user = await requireUser();
-  getDb().prepare("DELETE FROM comments WHERE id = ? AND author_id = ?").run(commentId, user.id);
+  const sql = await getDb();
+  await sql`DELETE FROM comments WHERE id = ${commentId} AND author_id = ${user.id}`;
   revalidatePath(`/posts/${postId}`);
 }

@@ -1,62 +1,61 @@
 import "server-only";
-import { DatabaseSync } from "node:sqlite";
-import fs from "node:fs";
-import path from "node:path";
-
-const DATA_DIR = path.join(process.cwd(), "data");
-const DB_PATH = path.join(DATA_DIR, "demoboard.db");
+import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
 
 declare global {
-  var __demoboardDb: DatabaseSync | undefined;
+  var __demoboardSchema: Promise<void> | undefined;
 }
 
-function createDb() {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  // 빌드 시 여러 워커가 동시에 열 수 있으므로 잠금 대기 시간을 둡니다.
-  const db = new DatabaseSync(DB_PATH, { timeout: 5000 });
-  db.exec(`
-    PRAGMA journal_mode = WAL;
-    PRAGMA foreign_keys = ON;
+function connect(): NeonQueryFunction<false, false> {
+  const url = process.env.DATABASE_URL;
+  if (!url) throw new Error("DATABASE_URL 환경변수가 없습니다. .env 파일을 확인하세요.");
+  return neon(url);
+}
 
+const sql = connect();
+
+/** 테이블이 없으면 만듭니다. 서버 프로세스마다 한 번만 실행됩니다. */
+async function ensureSchema() {
+  await sql`
     CREATE TABLE IF NOT EXISTS users (
-      id            INTEGER PRIMARY KEY AUTOINCREMENT,
-      username      TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      id            INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+      username      TEXT NOT NULL,
       password_hash TEXT NOT NULL,
-      created_at    TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-
+      created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+    )`;
+  await sql`CREATE UNIQUE INDEX IF NOT EXISTS users_username_lower_idx ON users (lower(username))`;
+  await sql`
     CREATE TABLE IF NOT EXISTS sessions (
       token      TEXT PRIMARY KEY,
       user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      expires_at INTEGER NOT NULL
-    );
-
+      expires_at TIMESTAMPTZ NOT NULL
+    )`;
+  await sql`
     CREATE TABLE IF NOT EXISTS posts (
-      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      id         INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
       title      TEXT NOT NULL,
       content    TEXT NOT NULL,
       author_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       views      INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL DEFAULT (datetime('now')),
-      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )`;
+  await sql`
     CREATE TABLE IF NOT EXISTS comments (
-      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      id         INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
       post_id    INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
       author_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       content    TEXT NOT NULL,
-      created_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-
-    CREATE INDEX IF NOT EXISTS idx_posts_created ON posts(id DESC);
-    CREATE INDEX IF NOT EXISTS idx_comments_post ON comments(post_id);
-  `);
-  return db;
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )`;
+  await sql`CREATE INDEX IF NOT EXISTS comments_post_id_idx ON comments (post_id)`;
 }
 
-/** 처음 사용할 때 연결합니다. 핫 리로드에서도 연결을 하나만 유지합니다. */
-export function getDb(): DatabaseSync {
-  globalThis.__demoboardDb ??= createDb();
-  return globalThis.__demoboardDb;
+/** 스키마 준비가 끝난 Neon 쿼리 함수. sql`...` 태그로 매개변수를 안전하게 넘깁니다. */
+export async function getDb() {
+  globalThis.__demoboardSchema ??= ensureSchema().catch((err) => {
+    globalThis.__demoboardSchema = undefined; // 다음 요청에서 다시 시도
+    throw err;
+  });
+  await globalThis.__demoboardSchema;
+  return sql;
 }

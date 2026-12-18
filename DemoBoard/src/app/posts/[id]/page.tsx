@@ -8,18 +8,17 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { requireUser } from "@/lib/auth";
-import { formatDate, getPost, incrementViews, listComments } from "@/lib/posts";
+import { formatDate, getPost, incrementViews, isValidId, listComments } from "@/lib/posts";
 
 export default async function PostPage({ params }: PageProps<"/posts/[id]">) {
   const user = await requireUser();
   const { id } = await params;
   const postId = Number(id);
-  if (!Number.isInteger(postId)) notFound();
+  if (!isValidId(postId)) notFound();
 
-  incrementViews(postId);
-  const post = getPost(postId);
+  await incrementViews(postId);
+  const [post, comments] = await Promise.all([getPost(postId), listComments(postId)]);
   if (!post) notFound();
-  const comments = listComments(postId);
   const isAuthor = post.author_id === user.id;
 
   return (
@@ -37,7 +36,7 @@ export default async function PostPage({ params }: PageProps<"/posts/[id]">) {
           <CardDescription className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className="font-medium text-foreground">{post.author}</span>
             <span>{formatDate(post.created_at, true)}</span>
-            {post.updated_at !== post.created_at && <span>(수정됨)</span>}
+            {post.updated_at.getTime() - post.created_at.getTime() > 1000 && <span>(수정됨)</span>}
             <span className="flex items-center gap-1">
               <Eye className="size-3.5" />
               {post.views}

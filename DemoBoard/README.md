@@ -6,10 +6,11 @@ Next.js 16 (App Router) + TypeScript + shadcn/ui 기반 게시판입니다.
 
 ```bash
 npm install
-npm run dev      # http://localhost:3000
+cp .env.example .env   # DATABASE_URL에 Neon 접속 문자열을 넣으세요
+npm run dev            # http://localhost:3000
 ```
 
-Node.js 22.13 이상이 필요합니다 (내장 `node:sqlite` 사용).
+데이터는 [Neon](https://neon.tech) PostgreSQL에 저장됩니다. 테이블은 서버가 처음 DB에 접근할 때 자동으로 만들어집니다.
 
 ## 기능
 
@@ -21,10 +22,9 @@ Node.js 22.13 이상이 필요합니다 (내장 `node:sqlite` 사용).
 
 | 경로 | 설명 |
 | --- | --- |
-| `src/lib/db.ts` | SQLite 연결과 테이블 생성 (`data/demoboard.db`) |
+| `src/lib/db.ts` | Neon(PostgreSQL) 연결과 테이블 생성 (`DATABASE_URL`) |
 | `src/lib/auth.ts` | 비밀번호 해시(scrypt), 세션 쿠키, `requireUser()` |
 | `src/lib/posts.ts` | 게시글/댓글 조회 |
 | `src/app/actions/` | 회원가입·로그인, 게시글·댓글 Server Actions |
 | `src/app/` | 페이지 (`/`, `/login`, `/signup`, `/posts/new`, `/posts/[id]`, `/posts/[id]/edit`) |
 
-데이터를 초기화하려면 서버를 끄고 `data` 폴더를 지우세요.
